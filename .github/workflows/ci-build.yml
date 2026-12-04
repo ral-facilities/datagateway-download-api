@@ -61,7 +61,7 @@ jobs:
       - name: Set ids.server version
         run: |
           echo "ids_server_version: 2.1.0" >> icat-ansible/group_vars/all/vars.yml
-          echo "icat_server_version: 6.1.1" >> icat-ansible/group_vars/all/vars.yml
+          echo "icat_server_version: 6.2.0" >> icat-ansible/group_vars/all/vars.yml
 
       # Force hostname to localhost - bug fix for previous ICAT Ansible issues on Actions
       - name: Change hostname to localhost
@@ -86,6 +86,16 @@ jobs:
         run: pip install -r tools/requirements.txt
       - name: LILS Generator
         run: python tools/lorum_facility_generator.py
+
+      - name: Wait for search queue file to be removed
+        timeout-minutes: 2
+        run: |
+          ls /home/glassfish/data/search/
+          while [ -f /home/glassfish/data/search/queue.0 ];
+          do
+            ls /home/glassfish/data/search/;
+            sleep 5;
+          done
 
       # Payara must be sourced otherwise the Maven build command fails
       - name: Run Build
