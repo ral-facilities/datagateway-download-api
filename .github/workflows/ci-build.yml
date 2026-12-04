@@ -90,10 +90,10 @@ jobs:
       - name: Wait for search queue file to be removed
         timeout-minutes: 2
         run: |
-          ls /home/glassfish/data/search/
-          while [ -f /home/glassfish/data/search/queue.0 ];
+          ls /home/runner/data/search/
+          while [ -f /home/runner/data/search/queue.0 ];
           do
-            ls /home/glassfish/data/search/;
+            ls /home/runner/data/search/;
             sleep 5;
           done
 
