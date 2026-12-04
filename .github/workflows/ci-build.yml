@@ -43,7 +43,7 @@ jobs:
         uses: actions/checkout@cd7d8d697e10461458bc61a30d094dc601a8b017 # v4.0.0
         with:
           repository: icatproject-contrib/icat-ansible
-          ref: e02ebaeb05babac968440938d9b6477fdc309cb5
+          ref: 0334ed6d7220bb09545bcfb64a03e2a17c8e177b
           path: icat-ansible
       - name: Install Ansible
         run: pip install -r icat-ansible/requirements.txt
@@ -61,6 +61,7 @@ jobs:
       - name: Set ids.server version
         run: |
           echo "ids_server_version: 2.1.0" >> icat-ansible/group_vars/all/vars.yml
+          echo "icat_server_version: 6.2.0" >> icat-ansible/group_vars/all/vars.yml
 
       # Force hostname to localhost - bug fix for previous ICAT Ansible issues on Actions
       - name: Change hostname to localhost
@@ -85,6 +86,16 @@ jobs:
         run: pip install -r tools/requirements.txt
       - name: LILS Generator
         run: python tools/lorum_facility_generator.py
+
+      - name: Wait for search queue file to be removed
+        timeout-minutes: 2
+        run: |
+          ls /home/runner/data/search/
+          while [ -f /home/runner/data/search/queue.0 ];
+          do
+            ls /home/runner/data/search/;
+            sleep 5;
+          done
 
       # Payara must be sourced otherwise the Maven build command fails
       - name: Run Build
