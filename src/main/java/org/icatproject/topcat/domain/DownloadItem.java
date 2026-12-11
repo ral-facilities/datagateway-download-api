@@ -49,9 +49,10 @@ public class DownloadItem implements Serializable {
     public DownloadItem() {
     }
 
-    public DownloadItem(EntityType entityType, Long entityId) {
+    public DownloadItem(EntityType entityType, Long entityId, Download download) {
         this.entityType = entityType;
         this.entityId = entityId;
+        this.download = download;
     }
 
     public Long getId() {

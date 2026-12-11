@@ -1,6 +1,8 @@
 package org.icatproject.topcat;
 
+import java.net.MalformedURLException;
 import java.net.URLEncoder;
+import java.text.ParseException;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
@@ -33,9 +35,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import org.icatproject.topcat.httpclient.HttpClient;
 import org.icatproject.topcat.domain.Download;
+import org.icatproject.topcat.domain.DownloadItem;
 import org.icatproject.topcat.domain.DownloadStatus;
 import org.icatproject.topcat.domain.DownloadType;
+import org.icatproject.topcat.domain.EntityType;
 import org.icatproject.topcat.exceptions.ForbiddenException;
+import org.icatproject.topcat.exceptions.TopcatException;
 import org.icatproject.topcat.repository.CacheRepository;
 import org.icatproject.topcat.repository.ConfVarRepository;
 import org.icatproject.topcat.repository.DownloadRepository;
@@ -234,6 +239,48 @@ public class AdminResourceTest {
 				fail("AdminResource.deleteDownload did not raise exception for non-admin user");
 			} catch (ForbiddenException fe) {
 			}
+		} finally {
+			// Remove the test download from the repository
+			downloadRepository.removeDownload(testDownload.getId());
+		}
+	}
+
+	@Test
+	void testGetLocations() throws MalformedURLException, TopcatException, ParseException {
+		System.out.println("DEBUG testGetLocations");
+		// Create a new download for the test
+		Download testDownload = new Download();
+		String facilityName = "LILS";
+		try {
+			IcatClient icatClient = new IcatClient("https://localhost:8181", adminSessionId);
+			JsonObject investigation = icatClient.getEntity("investigation");
+			long investigationId = investigation.getJsonNumber("id").longValueExact();
+			JsonObject dataset = icatClient.getEntity("dataset");
+			long datasetId = dataset.getJsonNumber("id").longValueExact();
+			JsonObject datafile = icatClient.getEntity("datafile");
+			long datafileId = datafile.getJsonNumber("id").longValueExact();
+			String location = datafile.getString("location");
+
+			testDownload.setFacilityName(facilityName);
+			testDownload.setSessionId(adminSessionId);
+			testDownload.setStatus(DownloadStatus.PREPARING);
+			testDownload.setIsDeleted(false);
+			testDownload.setUserName("simple/root");
+			testDownload.setFileName("testFile.txt");
+			testDownload.setTransport("http");
+			testDownload.setDownloadItems(List.of(
+					new DownloadItem(EntityType.investigation, investigationId, testDownload),
+					new DownloadItem(EntityType.dataset, datasetId, testDownload),
+					new DownloadItem(EntityType.datafile, datafileId, testDownload)));
+			testDownload = downloadRepository.save(testDownload);
+
+			Response response = adminResource.getDownloadLocations(testDownload.getId(), facilityName, adminSessionId);
+			assertEquals(200, response.getStatus());
+			List<String> locations = (List<String>) response.getEntity();
+			// Investigation has 3 Datasets, Dataset has 100 Datafiles
+			// 3 * 100 + 100 + 1 = 401 locations total
+			assertEquals(401, locations.size());
+			assertTrue(locations.contains(location));
 		} finally {
 			// Remove the test download from the repository
 			downloadRepository.removeDownload(testDownload.getId());

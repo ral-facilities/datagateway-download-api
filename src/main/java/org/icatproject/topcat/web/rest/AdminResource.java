@@ -24,6 +24,7 @@ import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 
 import org.icatproject.topcat.domain.Download;
+import org.icatproject.topcat.domain.DownloadItem;
 import org.icatproject.topcat.domain.DownloadStatus;
 import org.icatproject.topcat.domain.DownloadType;
 import org.icatproject.topcat.domain.ConfVar;
@@ -124,7 +125,7 @@ public class AdminResource {
         throws TopcatException, MalformedURLException, ParseException {
 
         String icatUrl = getIcatUrl( facilityName );
-        onlyAllowAdmin(icatUrl, sessionId);
+        adminIcatClient(icatUrl, sessionId);
 
         Map<String, Object> params = new HashMap<String, Object>();
         params.put("queryOffset", queryOffset);
@@ -133,6 +134,47 @@ public class AdminResource {
         downloads = downloadRepository.getDownloads(params);
 
         return Response.ok().entity(new GenericEntity<List<Download>>(downloads){}).build();
+    }
+
+    /**
+     * Returns a list of all Datafile.locations within the specified Download.
+     *
+     * @summary getDownloadLocations
+     *
+     * @param id           Download.id to query
+     * @param facilityName ICAT Facility.name
+     * @param sessionId    ICAT sessionId
+     * 
+     * @return Array of Strings, where each is a Datafile.location
+     */
+    @GET
+    @Path("/downloads/{id}/locations")
+    @Produces({ MediaType.APPLICATION_JSON })
+    public Response getDownloadLocations(@PathParam("id") Long id, @QueryParam("facilityName") String facilityName,
+            @QueryParam("sessionId") String sessionId) throws TopcatException, MalformedURLException, ParseException {
+
+        String icatUrl = getIcatUrl(facilityName);
+        IcatClient icatClient = adminIcatClient(icatUrl, sessionId);
+        Download download = downloadRepository.getDownload(id);
+        List<Long> investigationIds = new ArrayList<>();
+        List<Long> datasetIds = new ArrayList<>();
+        List<Long> datafileIds = new ArrayList<>();
+        for (DownloadItem downloadItem : download.getDownloadItems()) {
+            switch (downloadItem.getEntityType()) {
+                case investigation:
+                    investigationIds.add(downloadItem.getEntityId());
+                    break;
+                case dataset:
+                    datasetIds.add(downloadItem.getEntityId());
+                    break;
+                case datafile:
+                    datafileIds.add(downloadItem.getEntityId());
+                    break;
+                default:
+                    break;
+            }
+        }
+        return Response.ok().entity(icatClient.getLocations(investigationIds, datasetIds, datafileIds)).build();
     }
 
     /**
@@ -171,7 +213,7 @@ public class AdminResource {
         throws TopcatException, MalformedURLException, ParseException {
 
         String icatUrl = getIcatUrl( facilityName );
-        onlyAllowAdmin(icatUrl, sessionId);
+        adminIcatClient(icatUrl, sessionId);
 
         Download download = downloadRepository.getDownload(id);
 
@@ -224,7 +266,7 @@ public class AdminResource {
             @FormParam("sessionId") String sessionId) throws TopcatException, MalformedURLException {
 
         String icatUrl = getIcatUrl(facilityName);
-        onlyAllowAdmin(icatUrl, sessionId);
+        adminIcatClient(icatUrl, sessionId);
 
         Download download = downloadRepository.getDownload(id);
         if(download == null){
@@ -272,7 +314,7 @@ public class AdminResource {
         throws TopcatException, MalformedURLException, ParseException {
 
         String icatUrl = getIcatUrl( facilityName );
-        onlyAllowAdmin(icatUrl, sessionId);
+        adminIcatClient(icatUrl, sessionId);
 
         Download download = downloadRepository.getDownload(id);
 
@@ -317,7 +359,7 @@ public class AdminResource {
         {
 
         String icatUrl = getIcatUrl( facilityName );
-        onlyAllowAdmin(icatUrl, sessionId);
+        adminIcatClient(icatUrl, sessionId);
         
         // Update existing entry, or create a new one
         DownloadType downloadType = downloadTypeRepository.getDownloadType(facilityName, type);
@@ -365,19 +407,20 @@ public class AdminResource {
         throws TopcatException, MalformedURLException {
     	
         String icatUrl = getIcatUrl( facilityName );
-        onlyAllowAdmin(icatUrl, sessionId);
+        adminIcatClient(icatUrl, sessionId);
 
         String key = "getSize:" + entityType + ":" + id;
         cacheRepository.remove(key);
         return Response.ok().build();
     }
     
-    private void onlyAllowAdmin(String icatUrl, String sessionId) throws TopcatException, MalformedURLException {
+    private IcatClient adminIcatClient(String icatUrl, String sessionId) throws TopcatException, MalformedURLException {
         IcatClient icatClient = new IcatClient(icatUrl, sessionId);
 
         if(icatUrl == null || sessionId == null || !icatClient.isAdmin()){
             throw new ForbiddenException("please provide a valid facilityName and sessionId");
         }
+        return icatClient;
     }
 
 
@@ -410,7 +453,7 @@ public class AdminResource {
         throws TopcatException, MalformedURLException {
 
         String icatUrl = getIcatUrl( facilityName );
-        onlyAllowAdmin(icatUrl, sessionId);
+        adminIcatClient(icatUrl, sessionId);
 
         ConfVar confVar = confVarRepository.getConfVar(name);
         if(confVar == null){
