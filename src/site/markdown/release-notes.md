@@ -2,6 +2,8 @@
 
 ## 4.1.0
   * Add optional suffixes for part-filenames of queued visits and data collections.
+  * Refactor logic for listing file locations from datagateway_admin script to new endpoint in AdminResource.
+  * Replace all direct requests to icat.server in datagateway_admin with other equivalent requests.
 
 ## 4.0.0 (12 November 2026)
   * Breaking change: Allow different entities (carts, visits, files and data collections) to be configured with independent priority levels. `run.properties` will need to be modified to specify which entity a priority applies to.

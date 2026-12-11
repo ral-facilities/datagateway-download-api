@@ -5,6 +5,7 @@ import requests
 import getpass
 import json
 import re
+from urllib.parse import quote
 
 # python 2/3 compatibility code
 try:
@@ -43,20 +44,15 @@ scigatewaySettingsJson = json.loads(requests.get(datagateway_url + "/settings.js
 for plugin in scigatewaySettingsJson["plugins"]:
 	if plugin["name"] == "datagateway-download":
 		download_plugin_settings = extract_plugin_settings(plugin=plugin)
-	elif plugin["name"] == "datagateway-search":
-		search_plugin_settings = extract_plugin_settings(plugin=plugin)
 
 facility_name = download_plugin_settings["facilityName"]
 topcat_url = download_plugin_settings["downloadApiUrl"]
-icat_url = search_plugin_settings["icatUrl"]
-
-print("ICAT url: " + icat_url)
-
-icat_properties = json.loads(requests.get(icat_url + "/properties", verify=verifySsl).text)
 
 
 authentication_plugins = []
-for authenticator in icat_properties["authenticators"]:
+for authenticator in json.loads(
+	requests.get(datagateway_url + "/api/authenticators", verify=verifySsl).text
+):
 	authentication_plugins.append(authenticator["mnemonic"]) 
 
 if len(authentication_plugins) > 1:
@@ -80,7 +76,16 @@ auth = json.dumps({
 })
 
 try:
-    response = requests.post(icat_url + "/session", {"json": auth}, verify=verifySsl)
+    response = requests.post(
+		url=topcat_url + "user/session",
+		data={
+			"plugin": authentication_plugin,
+			"username": username,
+			"password": quote(json.dumps(password)[1:-1]),
+		},
+		params={"facilityName": facility_name},
+		verify=verifySsl,
+	)
     session_id = json.loads(response.text)["sessionId"]
 except Exception as e:
     import sys
@@ -118,29 +123,17 @@ def show_download():
 def list_file_locations():
 	for download_id in input_download_ids():
 		output_file_name = input("Output file name (optional): ")
-		download = json.loads(requests.get(topcat_url + "/admin/downloads", params={
-			"facilityName": facility_name,
-			"sessionId": session_id,
-			"queryOffset": f"where download.id = {download_id}"
-		}, verify=verifySsl).text)[0]
-		download_items = download["downloadItems"]
-		datafile_locations = []
-		for download_item in download_items:
-			if download_item["entityType"] == "investigation":
-				datafile_locations.extend(json.loads(requests.get(icat_url + "/entityManager", params={
+		datafile_locations = json.loads(
+			requests.get(
+				url=topcat_url + "/admin/downloads/" + download_id + "/locations",
+				params={
+					"facilityName": facility_name,
 					"sessionId": session_id,
-					"query": "select datafile.location from Datafile datafile, datafile.dataset as dataset, dataset.investigation as investigation where investigation.id = " + str(download_item["entityId"])
-				}, verify=verifySsl).text))
-			elif download_item["entityType"] == "dataset":
-				datafile_locations.extend(json.loads(requests.get(icat_url + "/entityManager", params={
-					"sessionId": session_id,
-					"query": "select datafile.location from Datafile datafile, datafile.dataset as dataset where dataset.id = " + str(download_item["entityId"])
-				}, verify=verifySsl).text))
-			elif download_item["entityType"] == "datafile":
-				datafile_locations.extend(json.loads(requests.get(icat_url + "/entityManager", params={
-					"sessionId": session_id,
-					"query": "select datafile.location from Datafile datafile where datafile.id = " + str(download_item["entityId"])
-				}, verify=verifySsl).text))
+					"queryOffset": f"where download.id = {download_id}"
+				},
+				verify=verifySsl,
+			).text,
+		)
 		datafile_locations.sort()
 		if output_file_name != "":
 			file  = open(output_file_name, "w")

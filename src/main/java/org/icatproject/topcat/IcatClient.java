@@ -542,6 +542,44 @@ public class IcatClient {
 		}
 	}
 
+	/**
+	 * @param investigationIds ICAT Investigation.ids
+	 * @param datasetIds       ICAT Dataset.ids
+	 * @param datafileIds      ICAT Datafile.ids
+	 * @return List of ICAT Datafile.locations where the Datafile (or it's parent
+	 *         Dataset/Investigation) has one of the specified ids
+	 * @throws TopcatException if any of the queries fails
+	 */
+	public List<String> getLocations(List<Long> investigationIds, List<Long> datasetIds, List<Long> datafileIds)
+			throws TopcatException {
+		List<String> locations = new ArrayList<>();
+		try {
+			List<String> chunkedUrls = getChunkedUrls(investigationIds,
+					"SELECT df.location FROM Datafile df, df.dataset as ds, ds.investigation as i WHERE i.id in (",
+					")");
+			chunkedUrls.addAll(getChunkedUrls(datasetIds,
+					"SELECT df.location FROM Datafile df, df.dataset as ds WHERE ds.id in (", ")"));
+			chunkedUrls.addAll(getChunkedUrls(datafileIds,
+					"SELECT df.location FROM Datafile df WHERE df.id in (", ")"));
+			for (String chunkedUrl : chunkedUrls) {
+				Response response = httpClient.get(chunkedUrl, new HashMap<String, String>());
+				if (response.getCode() == 404) {
+					throw new NotFoundException("Could not run getLocations got a 404 response");
+				} else if (response.getCode() >= 400) {
+					throw new BadRequestException(Utils.parseJsonObject(response.toString()).getString("message"));
+				}
+				for (JsonValue entityValue : Utils.parseJsonArray(response.toString())) {
+					locations.add(((JsonString) entityValue).getString());
+				}
+			}
+		} catch (TopcatException e) {
+			throw e;
+		} catch (Exception e) {
+			throw new BadRequestException(e.getMessage());
+		}
+		return locations;
+	}
+
 	public List<JsonObject> getEntities(String entityType, List<Long> entityIds) throws TopcatException {
 		List<JsonObject> out = new ArrayList<JsonObject>();
 		try {
@@ -561,57 +599,73 @@ public class IcatClient {
 				querySuffix = ")";
 			}
 
-			StringBuffer currentCandidateEntityIds = new StringBuffer();
-			String currentPassedUrl = null;
-			String currentCandidateUrl = null;
-
-			List<String> passedUrls = new ArrayList<String>();
-
-			while(entityIds.size() > 0){
-				if (currentCandidateEntityIds.length() != 0) {
-					currentCandidateEntityIds.append(",");
-				}
-				currentCandidateEntityIds.append(entityIds.get(0));
-				currentCandidateUrl = "entityManager?sessionId="  + URLEncoder.encode(sessionId, "UTF8") + "&query=" + URLEncoder.encode(queryPrefix + currentCandidateEntityIds.toString() + querySuffix , "UTF8");
-				if(httpClient.urlLength(currentCandidateUrl) > 2048){
-					currentCandidateEntityIds = new StringBuffer();
-					if(currentPassedUrl == null){
-						break;
-					}
-					passedUrls.add(currentPassedUrl);
-					currentPassedUrl = null;
-				} else {
-					currentPassedUrl = currentCandidateUrl;
-					currentCandidateUrl = null;
-					entityIds.remove(0);
-				}
-			}
-
-			if(currentPassedUrl != null){
-				passedUrls.add(currentPassedUrl);
-			}
-
-			for(String passedUrl : passedUrls){
+			List<String> passedUrls = getChunkedUrls(entityIds, queryPrefix, querySuffix);
+			for (String passedUrl : passedUrls) {
 				Response response = httpClient.get(passedUrl, new HashMap<String, String>());
 
-				if(response.getCode() == 404){
-	                throw new NotFoundException("Could not run getEntities got a 404 response");
-	            } else if(response.getCode() >= 400){
-	                throw new BadRequestException(Utils.parseJsonObject(response.toString()).getString("message"));
-	            }
+				if (response.getCode() == 404) {
+					throw new NotFoundException("Could not run getEntities got a 404 response");
+				} else if (response.getCode() >= 400) {
+					throw new BadRequestException(Utils.parseJsonObject(response.toString()).getString("message"));
+				}
 
-				for(JsonValue entityValue : Utils.parseJsonArray(response.toString())){
+				for (JsonValue entityValue : Utils.parseJsonArray(response.toString())) {
 					JsonObject entity = (JsonObject) entityValue;
 					out.add(entity.getJsonObject(entityType.substring(0, 1).toUpperCase() + entityType.substring(1)));
 				}
 			}
-		} catch (TopcatException e){
-            throw e;
+		} catch (TopcatException e) {
+			throw e;
 		} catch (Exception e) {
 			throw new BadRequestException(e.getMessage());
 		}
 
 		return out;
+	}
+
+	/**
+	 * @param entityIds   ICAT Entity.ids
+	 * @param queryPrefix SELECT portion of a query to ICAT, up to and including the
+	 *                    term `id IN (`
+	 * @param querySuffix INCLUDE portion of a query to ICAT, starting with `)`
+	 * @return URLs to execute the specified query for a subset of the `entityIds`,
+	 *         chunked based on max url length.
+	 * @throws UnsupportedEncodingException
+	 */
+	private List<String> getChunkedUrls(List<Long> entityIds, String queryPrefix, String querySuffix)
+			throws UnsupportedEncodingException {
+		StringBuffer currentCandidateEntityIds = new StringBuffer();
+		String currentPassedUrl = null;
+		String currentCandidateUrl = null;
+
+		List<String> passedUrls = new ArrayList<String>();
+
+		while (entityIds.size() > 0) {
+			if (currentCandidateEntityIds.length() != 0) {
+				currentCandidateEntityIds.append(",");
+			}
+			currentCandidateEntityIds.append(entityIds.get(0));
+			String query = queryPrefix + currentCandidateEntityIds.toString() + querySuffix;
+			currentCandidateUrl = "entityManager?sessionId=" + URLEncoder.encode(sessionId, "UTF8");
+			currentCandidateUrl += "&query=" + URLEncoder.encode(query, "UTF8");
+			if (httpClient.urlLength(currentCandidateUrl) > 2048) {
+				currentCandidateEntityIds = new StringBuffer();
+				if (currentPassedUrl == null) {
+					break;
+				}
+				passedUrls.add(currentPassedUrl);
+				currentPassedUrl = null;
+			} else {
+				currentPassedUrl = currentCandidateUrl;
+				currentCandidateUrl = null;
+				entityIds.remove(0);
+			}
+		}
+
+		if (currentPassedUrl != null) {
+			passedUrls.add(currentPassedUrl);
+		}
+		return passedUrls;
 	}
 
 	/**
